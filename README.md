@@ -4,16 +4,16 @@ Numerical simulations for a stochastic SIR model with correlated Brownian noise 
 
 Script-to-Figure Mapping
 
-- jia2026joint_Fig2_regime_map.py → Figure 2 (dynamical regime map)
-- jia2026joint_F3_rates.py → Figure 3 (decay rates)
-- 01_disease_persistence.R → Figure 4(a)
-- 2.py → Figure 4(b) (long-term time averages)
-- big noise.R → Figure 5 (simulations under large noise intensity)
-- PRCC.py → Figure 6 (PRCC analysis)
+- jia2026joint_Fig2_regime_map.py → Figure 1 (dynamical regime map)
+- jia2026joint_F3_rates.py → Figure 2 (decay rates)
+- 01_disease_persistence.R → Figure 3(a)
+- 2.py → Figure 3(b) (long-term time averages)
+- big noise.R → Figure 4 (simulations under large noise intensity)
+- PRCC.py → Figure 5 (PRCC analysis)
 
 ## Instructions for Reproducing the Figures
 
-### Figure 2
+### Figure 1
 
 First, generate the numerical data for the sample paths:
 
@@ -26,7 +26,7 @@ Then generate the regime map:
 python jia2026joint_Fig2_regime_map.py
 
 
-### Figure 3
+### Figure 2
 
 First, run the Monte Carlo simulations and numerical validation:
 
@@ -36,25 +36,25 @@ Then generate the decay rate figure:
 
 python jia2026joint_F3_rates.py
 
-### Figure 4(a)
+### Figure 3(a)
 
 
 Rscript 01_disease_persistence.R
 
 
-### Figure 4(b)
+### Figure 3(b)
 
 
 python 2.py
 
 
-### Figure 5
+### Figure 4
 
 
 Rscript "big noise.R"
 
 
-### Figure 6
+### Figure 5
 
 
 python PRCC.py
