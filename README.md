@@ -6,10 +6,10 @@ Script-to-Figure Mapping
 
 - jia2026joint_Fig2_regime_map.py → Figure 1 (dynamical regime map)
 - jia2026joint_F3_rates.py → Figure 2 (decay rates)
-- 01_disease_persistence.R → Figure 3(a)
-- 2.py → Figure 3(b) (long-term time averages)
-- big noise.R → Figure 4 (simulations under large noise intensity)
-- PRCC.py → Figure 5 (PRCC analysis)
+- 01_disease_persistence.R → Figure 3
+- 2.py → Figure 4 (long-term time averages)
+- big noise.R → Figure 5 (simulations under large noise intensity)
+- PRCC.py → Figure 6 (PRCC analysis)
 
 ## Instructions for Reproducing the Figures
 
@@ -36,25 +36,25 @@ Then generate the decay rate figure:
 
 python jia2026joint_F3_rates.py
 
-### Figure 3(a)
+### Figure 3
 
 
 Rscript 01_disease_persistence.R
 
 
-### Figure 3(b)
+### Figure 4
 
 
 python 2.py
 
 
-### Figure 4
+### Figure 5
 
 
 Rscript "big noise.R"
 
 
-### Figure 5
+### Figure 6
 
 
 python PRCC.py
