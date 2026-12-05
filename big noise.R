@@ -1,29 +1,13 @@
+# -------------------------- required packages --------------------------
 
-#!/usr/bin/env Rscript
-
-# ============================================================
-# Brownian versus Brownian + Tempered-stable SIR simulation
-#
-# ONLY beta = 0.232 is considered.
-# Both models use the same effective mean rates a_i.
-#
-# Brownian-only:
-#   drift correction = a_i
-#
-# Brownian + TS:
-#   drift correction = a_i + P_i
-#   compensated TS increments are used.
-#
-# sigma22 = 0.3
-# The figure contains two panels: I(t) and R(t).
-# PDF is saved using cairo_pdf() with embedded fonts.
-# ============================================================
-
-required_packages <- c("ggplot2")
+required_packages <- c("ggplot2", "scales")
 
 missing_packages <- required_packages[
-  !vapply(required_packages, requireNamespace,
-          logical(1), quietly = TRUE)
+  !vapply(
+    required_packages,
+    function(pkg) requireNamespace(pkg, quietly = TRUE),
+    logical(1)
+  )
 ]
 
 if (length(missing_packages) > 0L) {
@@ -35,32 +19,36 @@ if (length(missing_packages) > 0L) {
 
 suppressPackageStartupMessages({
   library(ggplot2)
+  library(scales)
 })
 
 library(grid)
+
+set.seed(20261016)
 
 # ----------------------------- parameters -----------------------------
 
 Lam <- 8.0
 mu <- 0.75
 eps <- 0.50
+
 g1 <- c(-0.30, 0.50, 0.20)
 
-# sigma22 = Phi[2,2] = 0.3
-Phi1 <- matrix(
+Phi <- 1e-3 * matrix(
   c(
-    3e-3, 2e-3, 1e-3,
-    2e-3, 3e-3,  2e-3,
-    1e-3, 2e-3, 4e-3
+    3, 2, 1,
+    2, 3, 2,
+    1, 2, 4
   ),
   nrow = 3,
   byrow = TRUE
 )
-Phi<-200*Phi1
+
 # Tempered-stable parameters
 alpha <- 0.40
 b_ts <- 1.00
 zeta <- c(0.01, 0.30, 0.01)
+
 omega <- 0.50
 c_dir <- c(1, 5, 5, 5, 1, 1)
 
@@ -74,94 +62,52 @@ s_dir <- cbind(
 
 w_dir <- c_dir * b_ts^(-alpha)
 
-# Original drift constants
+# Raw drift constants.
+# These are used for the Brownian+TS model.
+# The Brownian-only model uses the corrected parameters a_i.
 mu_raw <- c(
   mu - g1[1],
   mu + eps + 1 - g1[2],
   mu - g1[3]
 )
 
-# -------------------- effective mean rates a_i ------------------------
-
-x_jump <- sweep(
-  s_dir,
-  MARGIN = 2,
-  STATS = zeta,
-  FUN = "*"
-)
-
-if (any(b_ts - x_jump <= 0)) {
-  stop("Invalid tempering parameter.")
-}
-
-# J_eta[i] = integral eta_i(u) nu(du)
-J_eta <- gamma(-alpha) * colSums(
-  sweep(
-    (b_ts - x_jump)^alpha - b_ts^alpha,
-    MARGIN = 1,
-    STATS = w_dir,
-    FUN = "*"
+# Calculate a_i = mu_i - integral eta_i(u) nu(du).
+# The logarithmic jump increment in direction j is
+# zeta[i] * s_dir[j, i] * r.
+# Hence eta_i(u) = exp(zeta[i] * s_dir[j, i] * r) - 1.
+eta_mean <- vapply(seq_len(3L), function(i) {
+  sum(
+    w_dir *
+      gamma(-alpha) *
+      (
+        (b_ts - zeta[i] * s_dir[, i])^alpha -
+          b_ts^alpha
+      )
   )
-)
+}, numeric(1))
 
-# m_log[i] = integral ln(1 + eta_i(u)) nu(du)
-m_log <- gamma(1 - alpha) *
-  b_ts^(alpha - 1) *
-  colSums(
-    sweep(
-      x_jump,
-      MARGIN = 1,
-      STATS = w_dir,
-      FUN = "*"
-    )
-  )
+a_vec <- mu_raw - eta_mean
 
-# P_i = integral [eta_i(u) - ln(1+eta_i(u))] nu(du)
-P_jump <- J_eta - m_log
+names(a_vec) <- c("a1", "a2", "a3")
 
-# a_i = mu_i - integral eta_i(u) nu(du)
-a_mean <- mu_raw - J_eta
+cat("Raw drift parameters mu_i:\n")
+print(mu_raw)
 
-if (any(!is.finite(a_mean)) ||
-    any(!is.finite(P_jump)) ||
-    any(a_mean <= 0)) {
-  stop("Invalid effective mean rates or TS corrections.")
-}
+cat("Jump corrections integral eta_i(u) nu(du):\n")
+print(eta_mean)
 
-cat("\nEffective mean rates and TS corrections:\n")
+cat("Corrected parameters a_i:\n")
+print(a_vec)
 
-print(
-  data.frame(
-    Parameter = c("a1", "a2", "a3"),
-    Original_mu = mu_raw,
-    J_eta = J_eta,
-    m_log = m_log,
-    P_i = P_jump,
-    a_i = a_mean
-  ),
-  digits = 10,
-  row.names = FALSE
-)
-
-# Only beta = 0.232
-beta_value <- 0.232
-
-Re0_W <- beta_value * Lam /
-  (a_mean[1] * a_mean[2]) -
-  Phi[2, 2] / (2 * a_mean[2])
-
-cat(sprintf(
-  "\nBrownian-only Re0_W = %.8f\n",
-  Re0_W
-))
-
-# ----------------------- simulation parameters -----------------------
+# Two beta regimes
+betas <- c(0.232, 0.316)
 
 T_end <- 80.0
 dt <- 0.005
 rec_dt <- 0.25
 n_path <- 1000L
 
+# Initial value
 x0 <- c(
   S = 5.55,
   I = 0.50,
@@ -170,6 +116,7 @@ x0 <- c(
 
 # ----------------------- tempered-stable sampler ----------------------
 
+# Positive alpha-stable random variable
 positive_stable <- function(alpha, n) {
   
   U <- runif(n, 0, pi)
@@ -183,7 +130,7 @@ positive_stable <- function(alpha, n) {
     )^((1 - alpha) / alpha)
 }
 
-
+# Exact tempered-stable increment
 ts_increment <- function(alpha, w, b, dt, n) {
   
   scale <- (
@@ -212,8 +159,7 @@ ts_increment <- function(alpha, w, b, dt, n) {
   out
 }
 
-
-# Raw logarithmic TS increments
+# Three-dimensional logarithmic TS increment
 ts_log_increment <- function(dt, n) {
   
   dL <- matrix(
@@ -243,25 +189,6 @@ ts_log_increment <- function(dt, n) {
   )
 }
 
-
-# Compensated logarithmic TS increments
-# dL_tilde = dL - m_log * dt
-ts_compensated_increment <- function(dt, n) {
-  
-  dL <- ts_log_increment(
-    dt = dt,
-    n = n
-  )
-  
-  sweep(
-    dL,
-    MARGIN = 2,
-    STATS = m_log * dt,
-    FUN = "-"
-  )
-}
-
-
 # ------------------------------ simulator ------------------------------
 
 simulate_sir <- function(
@@ -277,26 +204,15 @@ simulate_sir <- function(
   
   driver <- match.arg(driver)
   
-  set.seed(seed)
-  
-  # Both models use the same effective mean rates a_i.
-  #
-  # Brownian:
-  #   drift correction = a_i
-  #
-  # Brownian + TS:
-  #   drift correction = a_i + P_i
-  #   compensated TS increments are used.
-  
-  if (driver == "Brownian") {
-    
-    mu_use <- a_mean
-    
+  # Use corrected drift for Brownian-only simulation.
+  # Retain the raw drift for Brownian+TS simulation.
+  mu_drift <- if (driver == "Brownian") {
+    a_vec
   } else {
-    
-    mu_use <- a_mean + P_jump
-    
+    mu_raw
   }
+  
+  set.seed(seed)
   
   n_step <- as.integer(
     round(T_end / dt)
@@ -306,16 +222,13 @@ simulate_sir <- function(
     round(rec_dt / dt)
   )
   
-  if (abs(n_step * dt - T_end) > 1e-10 ||
-      abs(rec_every * dt - rec_dt) > 1e-10 ||
-      n_step %% rec_every != 0L) {
-    stop("T_end and rec_dt must be compatible with dt.")
-  }
-  
   n_rec <- n_step %/% rec_every
   
+  # Cholesky factor of Phi
   chol_phi <- chol(Phi)
   
+  # Log-coordinate state:
+  # Y = (log(S), log(I), log(R))
   Y <- matrix(
     rep(log(x0), each = n_path),
     nrow = n_path,
@@ -341,7 +254,7 @@ simulate_sir <- function(
   
   for (k in seq_len(n_step)) {
     
-    # Brownian increments
+    # Correlated Brownian increment
     Z <- matrix(
       rnorm(n_path * 3L),
       nrow = n_path,
@@ -350,10 +263,10 @@ simulate_sir <- function(
     
     dW <- sqrt(dt) * (Z %*% chol_phi)
     
-    # Tempered-stable increments
+    # Brownian-only or Brownian+TS
     if (driver == "Brownian+TS") {
       
-      dJ <- ts_compensated_increment(
+      dJ <- ts_log_increment(
         dt = dt,
         n = n_path
       )
@@ -365,41 +278,37 @@ simulate_sir <- function(
         nrow = n_path,
         ncol = 3L
       )
-      
     }
     
-    # Current population sizes
     X <- exp(Y)
     
     S <- X[, 1]
     I <- X[, 2]
     R <- X[, 3]
     
-    # Logarithmic drift terms
+    # Log-coordinate drift
     drift <- cbind(
-      
       Lam / S -
-        mu_use[1] -
+        mu_drift[1] -
         beta * I -
         Phi[1, 1] / 2,
       
       beta * S -
-        mu_use[2] -
+        mu_drift[2] -
         Phi[2, 2] / 2,
       
       I / R -
-        mu_use[3] -
+        mu_drift[3] -
         Phi[3, 3] / 2
-      
     )
     
-    # Update logarithmic SIR variables
+    # Euler step
     Y <- Y +
       drift * dt +
       dW +
       dJ
     
-    # Record simulation results
+    # Save the current state
     if (k %% rec_every == 0L) {
       
       ir <- ir + 1L
@@ -407,25 +316,19 @@ simulate_sir <- function(
       rec_t[ir] <- k * dt
       
       rec[ir, , ] <- exp(Y)
-      
     }
-    
   }
   
-  return(
-    list(
-      time = rec_t,
-      values = rec,
-      beta = beta,
-      driver = driver,
-      seed = seed,
-      dt = dt,
-      n_path = n_path
-    )
+  list(
+    time = rec_t,
+    values = rec,
+    beta = beta,
+    driver = driver,
+    seed = seed,
+    dt = dt,
+    n_path = n_path
   )
-  
 }
-
 
 # ----------------------------- summaries -------------------------------
 
@@ -473,53 +376,54 @@ summarise_run <- function(sim) {
     }
   }
   
-  do.call(rbind, out)
+  do.call(
+    rbind,
+    out
+  )
 }
 
-
-# ------------------------- run beta = 0.232 only -----------------------
+# ------------------------------ simulation -----------------------------
 
 all_runs <- list()
 all_summary <- list()
 
-drivers <- c(
-  "Brownian",
-  "Brownian+TS"
-)
+counter <- 0L
 
-for (j in seq_along(drivers)) {
+for (b0 in betas) {
   
-  drv <- drivers[j]
-  
-  sim <- simulate_sir(
-    beta = beta_value,
-    driver = drv,
-    T_end = T_end,
-    dt = dt,
-    rec_dt = rec_dt,
-    n_path = n_path,
-    x0 = x0,
-    seed = 7000L + j
-  )
-  
-  all_runs[[drv]] <- sim
-  
-  all_summary[[drv]] <- summarise_run(sim)
-  
-  message(
-    sprintf(
-      "Finished %s, beta = %.3f",
-      drv,
-      beta_value
+  for (drv in c("Brownian", "Brownian+TS")) {
+    
+    counter <- counter + 1L
+    
+    sim <- simulate_sir(
+      beta = b0,
+      driver = drv,
+      T_end = T_end,
+      dt = dt,
+      rec_dt = rec_dt,
+      n_path = n_path,
+      x0 = x0,
+      seed = 7000L + counter
     )
-  )
+    
+    all_runs[[counter]] <- sim
+    
+    all_summary[[counter]] <- summarise_run(sim)
+    
+    message(
+      sprintf(
+        "finished %s, beta = %.3f",
+        drv,
+        b0
+      )
+    )
+  }
 }
 
 summary_df <- do.call(
   rbind,
   all_summary
 )
-
 
 # ------------------------------- plotting -------------------------------
 
@@ -528,26 +432,24 @@ cols <- c(
   "Brownian+TS" = "#D55E00"
 )
 
-
+# Format logarithmic ticks as 10^k
 pow10_labels <- function(x) {
-  
   parse(
     text = paste0(
       "10^",
       round(log10(x))
     )
   )
-  
 }
 
-
-make_ir_panel <- function(
-    beta_value,
-    variable
+make_panel <- function(
+    b0,
+    variable,
+    show_x = FALSE
 ) {
   
   d <- summary_df[
-    summary_df$beta == beta_value &
+    summary_df$beta == b0 &
       summary_df$variable == variable,
   ]
   
@@ -559,7 +461,6 @@ make_ir_panel <- function(
       fill = driver
     )
   ) +
-    
     geom_ribbon(
       aes(
         ymin = q05,
@@ -568,7 +469,6 @@ make_ir_panel <- function(
       alpha = 0.16,
       colour = NA
     ) +
-    
     geom_ribbon(
       aes(
         ymin = q25,
@@ -577,106 +477,222 @@ make_ir_panel <- function(
       alpha = 0.34,
       colour = NA
     ) +
-    
     geom_line(
       aes(y = median),
-      linewidth = 0.65
+      size = 0.65
     ) +
-    
     scale_colour_manual(
       values = cols
     ) +
-    
     scale_fill_manual(
       values = cols
     ) +
-    
     labs(
-      x = expression(t),
-      y = variable
+      x = NULL,
+      y = if (b0 == betas[1]) variable else NULL
     ) +
-    
     theme_bw(
-      base_size = 9
+      base_size = 11
     ) +
-    
     theme(
       legend.position = "none",
       panel.grid.minor = element_blank(),
       panel.grid.major = element_line(
         colour = "grey88",
-        linewidth = 0.25
+        size = 0.25
       ),
       plot.margin = margin(
+        3,
         4,
-        4,
-        4,
-        4
+        2,
+        3
+      ),
+      plot.title = element_text(
+        hjust = 0.5,
+        size = 11.5
       ),
       axis.title = element_text(
-        size = 10
+        size = 11
       ),
       axis.text = element_text(
-        size = 8
-      )
-    ) +
-    
-    scale_y_log10(
-      breaks = if (variable == "I") {
-        10^c(-9, -6, -3, 0, 1)
+        size = 10
+      ),
+      axis.text.x = if (show_x) {
+        element_text(size = 10)
       } else {
-        10^c(-6, -3, 0, 1)
+        element_blank()
       },
-      labels = pow10_labels
-    ) +
-    
-    coord_cartesian(
-      xlim = c(0, T_end)
+      axis.ticks.x = if (show_x) {
+        element_line()
+      } else {
+        element_blank()
+      }
     )
   
-  if (beta_value == 0.232) {
+  if (variable == "S") {
     
     p <- p +
-      geom_hline(
-        yintercept = 1e-3,
-        linetype = "dashed",
-        linewidth = 0.45,
-        colour = "grey25"
+      scale_y_continuous(
+        expand = expansion(
+          mult = c(
+            0.03,
+            0.05
+          )
+        )
       )
     
+  } else {
+    
+    if (variable == "I") {
+      ybreaks <- 10^c(
+        -9,
+        -6,
+        -3,
+        0,
+        1
+      )
+    } else {
+      ybreaks <- 10^c(
+        -6,
+        -3,
+        0,
+        1
+      )
+    }
+    
+    p <- p +
+      scale_y_log10(
+        breaks = ybreaks,
+        labels = pow10_labels
+      )
+    
+    if (b0 == 0.232) {
+      
+      p <- p +
+        geom_hline(
+          yintercept = 1e-3,
+          linetype = "dashed",
+          size = 0.45,
+          colour = "grey25"
+        )
+    }
   }
   
-  p
+  if (variable == "S") {
+    
+    p <- p +
+      ggtitle(
+        bquote(
+          beta == .(b0)
+        )
+      )
+  }
   
+  p +
+    coord_cartesian(
+      xlim = c(
+        0,
+        T_end
+      )
+    )
 }
 
+# First row
+p11 <- make_panel(
+  0.232,
+  "S",
+  show_x = FALSE
+)
 
-draw_ir_figure <- function(beta_value) {
+p12 <- make_panel(
+  0.316,
+  "S",
+  show_x = FALSE
+)
+
+# Second row
+p21 <- make_panel(
+  0.232,
+  "I",
+  show_x = FALSE
+)
+
+p22 <- make_panel(
+  0.316,
+  "I",
+  show_x = FALSE
+)
+
+# Third row
+p31 <- make_panel(
+  0.232,
+  "R",
+  show_x = TRUE
+)
+
+p32 <- make_panel(
+  0.316,
+  "R",
+  show_x = TRUE
+)
+
+# -------------------------- arrange six panels --------------------------
+
+draw_figure <- function(
+    file = NULL,
+    device = c("png", "pdf")
+) {
   
-  pI <- make_ir_panel(
-    beta_value = beta_value,
-    variable = "I"
-  )
+  device <- match.arg(device)
   
-  pR <- make_ir_panel(
-    beta_value = beta_value,
-    variable = "R"
-  )
+  if (!is.null(file)) {
+    
+    if (device == "png") {
+      
+      png(
+        file,
+        width = 2160,
+        height = 2040,
+        res = 300,
+        bg = "white"
+      )
+    }
+    
+    if (device == "pdf") {
+      
+      pdf(
+        file,
+        width = 7.2,
+        height = 6.8,
+        useDingbats = FALSE,
+        paper = "special"
+      )
+    }
+    
+    on.exit(
+      dev.off(),
+      add = TRUE
+    )
+  }
   
   grid.newpage()
   
   pushViewport(
     viewport(
       layout = grid.layout(
-        3,
-        2,
+        nrow = 5,
+        ncol = 2,
         heights = unit(
           c(
-            0.14,
             1,
+            1,
+            1,
+            0.12,
             0.16
           ),
           c(
+            "null",
+            "null",
             "null",
             "null",
             "null"
@@ -686,55 +702,63 @@ draw_ir_figure <- function(beta_value) {
     )
   )
   
-  # Top title
+  panel_list <- list(
+    p11,
+    p12,
+    p21,
+    p22,
+    p31,
+    p32
+  )
+  
+  positions <- list(
+    c(1, 1),
+    c(1, 2),
+    c(2, 1),
+    c(2, 2),
+    c(3, 1),
+    c(3, 2)
+  )
+  
+  for (i in seq_along(panel_list)) {
+    
+    print(
+      panel_list[[i]],
+      vp = viewport(
+        layout.pos.row = positions[[i]][1],
+        layout.pos.col = positions[[i]][2]
+      )
+    )
+  }
+  
+  # t below the left and right bottom panels
   pushViewport(
     viewport(
-      layout.pos.row = 1,
+      layout.pos.row = 4,
       layout.pos.col = 1:2
     )
   )
   
   grid.text(
-    bquote(
-     sigma[22] == 0.6
-    ),
-    x = unit(
-      0.5,
-      "npc"
-    ),
-    y = unit(
-      0.5,
-      "npc"
-    ),
-    gp = gpar(
-      fontsize = 11
-    )
+    expression(t),
+    x = unit(0.25, "npc"),
+    y = unit(0.55, "npc"),
+    gp = gpar(fontsize = 11)
+  )
+  
+  grid.text(
+    expression(t),
+    x = unit(0.75, "npc"),
+    y = unit(0.55, "npc"),
+    gp = gpar(fontsize = 11)
   )
   
   popViewport()
   
-  # Left panel: I(t)
-  print(
-    pI,
-    vp = viewport(
-      layout.pos.row = 2,
-      layout.pos.col = 1
-    )
-  )
-  
-  # Right panel: R(t)
-  print(
-    pR,
-    vp = viewport(
-      layout.pos.row = 2,
-      layout.pos.col = 2
-    )
-  )
-  
-  # Bottom legend
+  # Legend
   pushViewport(
     viewport(
-      layout.pos.row = 3,
+      layout.pos.row = 5,
       layout.pos.col = 1:2
     )
   )
@@ -742,13 +766,13 @@ draw_ir_figure <- function(beta_value) {
   grid.lines(
     x = unit(
       c(
-        0.30,
-        0.34
+        0.34,
+        0.38
       ),
       "npc"
     ),
     y = unit(
-      0.5,
+      0.25,
       "npc"
     ),
     gp = gpar(
@@ -760,29 +784,29 @@ draw_ir_figure <- function(beta_value) {
   grid.text(
     "Brownian",
     x = unit(
-      0.35,
+      0.39,
       "npc"
     ),
     y = unit(
-      0.5,
+      0.25,
       "npc"
     ),
     just = "left",
     gp = gpar(
-      fontsize = 9
+      fontsize = 10.5
     )
   )
   
   grid.lines(
     x = unit(
       c(
-        0.53,
-        0.57
+        0.58,
+        0.62
       ),
       "npc"
     ),
     y = unit(
-      0.5,
+      0.25,
       "npc"
     ),
     gp = gpar(
@@ -794,180 +818,29 @@ draw_ir_figure <- function(beta_value) {
   grid.text(
     "Brownian+Tempered stable",
     x = unit(
-      0.58,
+      0.63,
       "npc"
     ),
     y = unit(
-      0.5,
+      0.25,
       "npc"
     ),
     just = "left",
     gp = gpar(
-      fontsize = 9
+      fontsize = 10.5
     )
   )
   
   popViewport()
   popViewport()
-  
 }
 
-
-# Display only beta = 0.232 in RStudio
-if (interactive()) {
-  draw_ir_figure(beta_value)
-}
-
-
-# ----------------------- save embedded-font PDF -----------------------
-
-if (!capabilities("cairo")) {
-  stop(
-    "Cairo PDF support is not available in this R installation."
-  )
-}
-
-pdf_file <- file.path(
-  getwd(),
-  "6.pdf"
+draw_figure(
+  "brownian_vs_brownian_ts_SIR.png",
+  "png"
 )
 
-grDevices::cairo_pdf(
-  filename = pdf_file,
-  width = 7,
-  height = 4.5,
-  family = "sans",
-  onefile = FALSE
+draw_figure(
+  "brownian_vs_brownian_ts_SIR.pdf",
+  "pdf"
 )
-
-tryCatch(
-  draw_ir_figure(beta_value),
-  finally = grDevices::dev.off()
-)
-
-cat(
-  "\nPDF saved with cairo_pdf(): ",
-  pdf_file,
-  "\n",
-  sep = ""
-)
-
-
-# ---------------- beta = 0.232 first-passage time ----------------
-
-first_passage_summary <- function(
-    sim,
-    level = 1e-3
-) {
-  
-  # sim$values dimensions:
-  # time x path x variable
-  # The second variable is I.
-  
-  I_paths <- sim$values[, , 2]
-  
-  hit_time <- apply(
-    I_paths,
-    2,
-    function(x) {
-      
-      id <- which(x <= level)
-      
-      if (length(id) == 0L) {
-        
-        return(Inf)
-        
-      } else {
-        
-        return(sim$time[id[1]])
-        
-      }
-      
-    }
-  )
-  
-  reached <- is.finite(hit_time)
-  hit_finite <- hit_time[reached]
-  
-  if (length(hit_finite) == 0L) {
-    
-    return(
-      data.frame(
-        beta = sim$beta,
-        driver = sim$driver,
-        level = level,
-        n_total = length(hit_time),
-        n_reached = 0,
-        n_not_reached = length(hit_time),
-        reached_fraction = 0,
-        earliest = NA_real_,
-        latest = NA_real_,
-        interval_95_lower = NA_real_,
-        interval_95_upper = NA_real_,
-        median_reached = NA_real_,
-        median_all_with_censoring = Inf
-      )
-    )
-    
-  }
-  
-  q <- quantile(
-    hit_finite,
-    probs = c(
-      0.05,
-      0.50,
-      0.95
-    ),
-    names = FALSE
-  )
-  
-  data.frame(
-    beta = sim$beta,
-    driver = sim$driver,
-    level = level,
-    n_total = length(hit_time),
-    n_reached = sum(reached),
-    n_not_reached = sum(!reached),
-    reached_fraction = mean(reached),
-    earliest = min(hit_finite),
-    latest = max(hit_finite),
-    interval_95_lower = q[1],
-    interval_95_upper = q[3],
-    median_reached = q[2],
-    median_all_with_censoring = median(hit_time)
-  )
-  
-}
-
-
-fpt_results <- do.call(
-  rbind,
-  lapply(
-    all_runs,
-    first_passage_summary,
-    level = 1e-3
-  )
-)
-
-cat("\nFirst-passage time summary: beta = 0.232\n")
-print(fpt_results)
-
-fpt_file <- file.path(
-  getwd(),
-  "beta_0.232_I_first_passage_summary.csv"
-)
-
-write.csv(
-  fpt_results,
-  fpt_file,
-  row.names = FALSE
-)
-
-cat(
-  "\nFirst-passage summary saved: ",
-  fpt_file,
-  "\n",
-  sep = ""
-)
-
-cat("\nSimulation completed for beta = 0.232 only.\n")
