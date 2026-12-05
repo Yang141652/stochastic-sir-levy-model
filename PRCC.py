@@ -11,6 +11,13 @@ from scipy.stats import qmc, rankdata, t as student_t
 # PRCC analysis of Re_0
 # sigma11, sigma22, sigma33 are fixed and excluded from PRCC
 # Red double asterisks (**) indicate p < 0.01
+#
+# Figure 5 formatting revised in response to F7:
+#   1. Remove the in-figure Re_0 title.
+#   2. Increase axis and tick-label font sizes.
+#   3. Retain the original bars, colors, PRCC values, and stars.
+#   4. Provide sufficient space for rotated parameter labels.
+#   5. Save a 600-dpi PNG and a vector PDF.
 # ============================================================
 
 N_SAMPLES = 1000
@@ -89,14 +96,14 @@ def calculate_Re0(parameters):
 
     gamma_factor = gamma(-alpha)
 
-    # J_i = \int eta_i(u) nu(du)
+    # J_i = integral eta_i(u) nu(du)
     J = gamma_factor * np.sum(
         weights[:, None] * ((b - x)**alpha - b**alpha),
         axis=0
     )
     J1, J2 = J[0], J[1]
 
-    # P2 = \int [eta_2(u) - ln(1+eta_2(u))] nu(du)
+    # P2 = integral [eta_2(u) - ln(1+eta_2(u))] nu(du)
     x2 = x[:, 1]
     P2 = gamma_factor * np.sum(
         weights * (
@@ -163,6 +170,9 @@ def main():
     X = X[valid]
     y = y[valid]
 
+    if len(y) <= len(PARAM_NAMES) + 1:
+        raise RuntimeError("Too few valid samples for PRCC analysis.")
+
     Re0_baseline = calculate_Re0(BASELINE)
     print(f"Baseline Re0 = {Re0_baseline:.8f}")
     print(f"Valid samples = {len(y)} / {N_SAMPLES}")
@@ -195,13 +205,18 @@ def main():
     }))
 
     # ------------------------------------------------------------
-    # Plot
+    # Plot: formatting changes only
     # ------------------------------------------------------------
     plt.rcParams["font.family"] = "DejaVu Sans"
     plt.rcParams["mathtext.fontset"] = "dejavusans"
     plt.rcParams["axes.unicode_minus"] = False
+    plt.rcParams["pdf.fonttype"] = 42
+    plt.rcParams["ps.fonttype"] = 42
 
-    fig, ax = plt.subplots(figsize=(6.2, 3.45))
+    # Preserve the original single-panel bar-chart layout.
+    # A slightly taller canvas gives the rotated labels more room.
+    fig, ax = plt.subplots(figsize=(6.2, 3.8))
+
     x_pos = np.arange(len(PARAM_NAMES))
     colors = ["#1f77b4" if v >= 0 else "#ff7f0e" for v in prcc]
 
@@ -215,25 +230,35 @@ def main():
     ax.grid(axis="y", color="#d9d9d9", linewidth=0.65, alpha=0.8)
     ax.set_axisbelow(True)
 
-    ax.set_title(r"$\Re_0$", fontsize=12, pad=4)
-    ax.set_ylabel("PRCC", fontsize=10)
+    # F7: remove the in-figure Re_0 title.
+    # Re_0 is identified in the figure caption instead.
+    ax.set_ylabel("PRCC", fontsize=11, labelpad=7)
+
     ax.set_xticks(x_pos)
-    ax.set_xticklabels(PARAM_LABELS, rotation=48, ha="right", fontsize=9)
-    ax.tick_params(axis="y", labelsize=9, length=3, width=0.7)
-    ax.tick_params(axis="x", length=3, width=0.7)
+    ax.set_xticklabels(
+        PARAM_LABELS,
+        rotation=48,
+        ha="right",
+        fontsize=10
+    )
+
+    ax.tick_params(axis="y", labelsize=10, length=3, width=0.7)
+    ax.tick_params(axis="x", length=3, width=0.7, pad=3)
 
     for spine in ax.spines.values():
         spine.set_linewidth(0.8)
         spine.set_color("black")
 
-    # Increase headroom so red stars stay inside the plot
+    # Keep sufficient headroom for significant markers.
     max_abs = float(np.max(np.abs(prcc)))
-    y_lim = max(1.08, max_abs + 0.14)
+    # Extra vertical headroom keeps the red significance markers
+    # comfortably inside the plotting area.
+    y_lim = max(1.18, max_abs + 0.22)
     ax.set_ylim(-y_lim, y_lim)
     ax.margins(x=0.03)
 
-    # Add red double asterisks for p < 0.01
-    offset = 0.03 * (2.0 * y_lim)
+    # Red double asterisks indicate p < 0.01.
+    offset = 0.025 * (2.0 * y_lim)
     for bar, value, pval in zip(bars, prcc, p_values):
         if pval < 0.01:
             x = bar.get_x() + bar.get_width() / 2.0
@@ -249,12 +274,24 @@ def main():
                 ha="center", va=va, zorder=5
             )
 
-    fig.tight_layout(pad=0.8)
+    # Leave room for the rotated parameter labels.
+    fig.tight_layout(pad=1.0)
 
-    png_path = OUTPUT_DIR / "PRCC_Re0_exclude_all_sigma_sigstars_600dpi.png"
-    pdf_path = OUTPUT_DIR / "PRCC_Re0_exclude_all_sigma_sigstars.pdf"
-    fig.savefig(png_path, dpi=600, bbox_inches="tight")
-    fig.savefig(pdf_path, bbox_inches="tight")
+    png_path = OUTPUT_DIR / "PRCC_Re0_Figure5_revised_600dpi.png"
+    pdf_path = OUTPUT_DIR / "PRCC_Re0_Figure5_revised.pdf"
+
+    fig.savefig(
+        png_path,
+        dpi=600,
+        bbox_inches="tight",
+        pad_inches=0.06
+    )
+    fig.savefig(
+        pdf_path,
+        bbox_inches="tight",
+        pad_inches=0.06
+    )
+
     plt.close(fig)
 
     print("\nSaved files:")
