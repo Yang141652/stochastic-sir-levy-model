@@ -492,7 +492,7 @@ make_panel <- function(
       y = if (b0 == betas[1]) variable else NULL
     ) +
     theme_bw(
-      base_size = 9
+      base_size = 11
     ) +
     theme(
       legend.position = "none",
@@ -509,16 +509,16 @@ make_panel <- function(
       ),
       plot.title = element_text(
         hjust = 0.5,
-        size = 10
+        size = 11.5
       ),
       axis.title = element_text(
-        size = 9
+        size = 11
       ),
       axis.text = element_text(
-        size = 8
+        size = 10
       ),
       axis.text.x = if (show_x) {
-        element_text(size = 8)
+        element_text(size = 10)
       } else {
         element_blank()
       },
@@ -743,14 +743,14 @@ draw_figure <- function(
     expression(t),
     x = unit(0.25, "npc"),
     y = unit(0.55, "npc"),
-    gp = gpar(fontsize = 10)
+    gp = gpar(fontsize = 11)
   )
   
   grid.text(
     expression(t),
     x = unit(0.75, "npc"),
     y = unit(0.55, "npc"),
-    gp = gpar(fontsize = 10)
+    gp = gpar(fontsize = 11)
   )
   
   popViewport()
@@ -793,7 +793,7 @@ draw_figure <- function(
     ),
     just = "left",
     gp = gpar(
-      fontsize = 9
+      fontsize = 10.5
     )
   )
   
@@ -827,7 +827,7 @@ draw_figure <- function(
     ),
     just = "left",
     gp = gpar(
-      fontsize = 9
+      fontsize = 10.5
     )
   )
   
