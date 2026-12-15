@@ -34,15 +34,24 @@ eps <- 0.50
 
 g1 <- c(-0.30, 0.50, 0.20)
 
-Phi <- 1e-3 * matrix(
+# Updated positive definite covariance matrix
+Phi <- 1e-1 * matrix(
   c(
-    3, 2, 1,
-    2, 3, 2,
-    1, 2, 4
+    6, 4, 2,
+    4, 6, 4,
+    2, 4, 8
   ),
   nrow = 3,
   byrow = TRUE
 )
+
+# Check that the covariance matrix is positive definite
+if (any(eigen(Phi, symmetric = TRUE, only.values = TRUE)$values <= 0)) {
+  stop("Phi must be positive definite.")
+}
+
+cat("Covariance matrix Phi:\n")
+print(Phi)
 
 # Tempered-stable parameters
 alpha <- 0.40
@@ -99,8 +108,8 @@ print(eta_mean)
 cat("Corrected parameters a_i:\n")
 print(a_vec)
 
-# Two beta regimes
-betas <- c(0.232, 0.316)
+# Fixed transmission parameter for this figure
+beta0 <- 0.232
 
 T_end <- 80.0
 dt <- 0.005
@@ -384,46 +393,41 @@ summarise_run <- function(sim) {
 
 # ------------------------------ simulation -----------------------------
 
-all_runs <- list()
-all_summary <- list()
+# Only one transmission parameter is considered: beta_bar = 0.232.
+# Compare Brownian noise alone with Brownian noise plus tempered-stable jumps.
+drivers <- c("Brownian", "Brownian+TS")
 
-counter <- 0L
+all_runs <- vector("list", length(drivers))
+all_summary <- vector("list", length(drivers))
 
-for (b0 in betas) {
+for (j in seq_along(drivers)) {
   
-  for (drv in c("Brownian", "Brownian+TS")) {
-    
-    counter <- counter + 1L
-    
-    sim <- simulate_sir(
-      beta = b0,
-      driver = drv,
-      T_end = T_end,
-      dt = dt,
-      rec_dt = rec_dt,
-      n_path = n_path,
-      x0 = x0,
-      seed = 7000L + counter
+  drv <- drivers[j]
+  
+  sim <- simulate_sir(
+    beta = beta0,
+    driver = drv,
+    T_end = T_end,
+    dt = dt,
+    rec_dt = rec_dt,
+    n_path = n_path,
+    x0 = x0,
+    seed = 7000L + j
+  )
+  
+  all_runs[[j]] <- sim
+  all_summary[[j]] <- summarise_run(sim)
+  
+  message(
+    sprintf(
+      "finished %s, beta_bar = %.3f",
+      drv,
+      beta0
     )
-    
-    all_runs[[counter]] <- sim
-    
-    all_summary[[counter]] <- summarise_run(sim)
-    
-    message(
-      sprintf(
-        "finished %s, beta = %.3f",
-        drv,
-        b0
-      )
-    )
-  }
+  )
 }
 
-summary_df <- do.call(
-  rbind,
-  all_summary
-)
+summary_df <- do.call(rbind, all_summary)
 
 # ------------------------------- plotting -------------------------------
 
@@ -432,7 +436,7 @@ cols <- c(
   "Brownian+TS" = "#D55E00"
 )
 
-# Format logarithmic ticks as 10^k
+# Format logarithmic ticks as 10^k.
 pow10_labels <- function(x) {
   parse(
     text = paste0(
@@ -442,18 +446,26 @@ pow10_labels <- function(x) {
   )
 }
 
-make_panel <- function(
-    b0,
-    variable,
-    show_x = FALSE
-) {
+# Create one panel for the infected or recovered population.
+make_panel <- function(variable) {
   
   d <- summary_df[
-    summary_df$beta == b0 &
-      summary_df$variable == variable,
+    summary_df$variable == variable,
   ]
   
-  p <- ggplot(
+  y_label <- if (variable == "I") {
+    expression("The number of " * italic(i) * "(t)")
+  } else {
+    expression("The number of " * italic(r) * "(t)")
+  }
+  
+  if (variable == "I") {
+    ybreaks <- 10^c(-9, -6, -3, 0)
+  } else {
+    ybreaks <- 10^c(-6, -3, 0)
+  }
+  
+  ggplot(
     d,
     aes(
       x = time,
@@ -477,23 +489,30 @@ make_panel <- function(
       alpha = 0.34,
       colour = NA
     ) +
+    geom_hline(
+      yintercept = 1e-3,
+      linetype = "dashed",
+      size = 0.45,
+      colour = "grey25"
+    ) +
     geom_line(
       aes(y = median),
       size = 0.65
     ) +
-    scale_colour_manual(
-      values = cols
+    scale_colour_manual(values = cols) +
+    scale_fill_manual(values = cols) +
+    scale_y_log10(
+      breaks = ybreaks,
+      labels = pow10_labels
     ) +
-    scale_fill_manual(
-      values = cols
+    coord_cartesian(
+      xlim = c(0, T_end)
     ) +
     labs(
-      x = NULL,
-      y = if (b0 == betas[1]) variable else NULL
+      x = expression(t),
+      y = y_label
     ) +
-    theme_bw(
-      base_size = 11
-    ) +
+    theme_bw(base_size = 11) +
     theme(
       legend.position = "none",
       panel.grid.minor = element_blank(),
@@ -501,142 +520,19 @@ make_panel <- function(
         colour = "grey88",
         size = 0.25
       ),
-      plot.margin = margin(
-        3,
-        4,
-        2,
-        3
-      ),
-      plot.title = element_text(
-        hjust = 0.5,
-        size = 11.5
-      ),
-      axis.title = element_text(
-        size = 11
-      ),
-      axis.text = element_text(
-        size = 10
-      ),
-      axis.text.x = if (show_x) {
-        element_text(size = 10)
-      } else {
-        element_blank()
-      },
-      axis.ticks.x = if (show_x) {
-        element_line()
-      } else {
-        element_blank()
-      }
-    )
-  
-  if (variable == "S") {
-    
-    p <- p +
-      scale_y_continuous(
-        expand = expansion(
-          mult = c(
-            0.03,
-            0.05
-          )
-        )
-      )
-    
-  } else {
-    
-    if (variable == "I") {
-      ybreaks <- 10^c(
-        -9,
-        -6,
-        -3,
-        0,
-        1
-      )
-    } else {
-      ybreaks <- 10^c(
-        -6,
-        -3,
-        0,
-        1
-      )
-    }
-    
-    p <- p +
-      scale_y_log10(
-        breaks = ybreaks,
-        labels = pow10_labels
-      )
-    
-    if (b0 == 0.232) {
-      
-      p <- p +
-        geom_hline(
-          yintercept = 1e-3,
-          linetype = "dashed",
-          size = 0.45,
-          colour = "grey25"
-        )
-    }
-  }
-  
-  if (variable == "S") {
-    
-    p <- p +
-      ggtitle(
-        bquote(
-          beta == .(b0)
-        )
-      )
-  }
-  
-  p +
-    coord_cartesian(
-      xlim = c(
-        0,
-        T_end
-      )
+      plot.margin = margin(5, 7, 3, 5),
+      axis.title = element_text(size = 10.5),
+      axis.text = element_text(size = 9.5),
+      axis.title.x = element_text(margin = margin(t = 5)),
+      axis.title.y = element_text(margin = margin(r = 6))
     )
 }
 
-# First row
-p11 <- make_panel(
-  0.232,
-  "S",
-  show_x = FALSE
-)
+# Two side-by-side panels: infected and recovered populations.
+p_I <- make_panel("I")
+p_R <- make_panel("R")
 
-p12 <- make_panel(
-  0.316,
-  "S",
-  show_x = FALSE
-)
-
-# Second row
-p21 <- make_panel(
-  0.232,
-  "I",
-  show_x = FALSE
-)
-
-p22 <- make_panel(
-  0.316,
-  "I",
-  show_x = FALSE
-)
-
-# Third row
-p31 <- make_panel(
-  0.232,
-  "R",
-  show_x = TRUE
-)
-
-p32 <- make_panel(
-  0.316,
-  "R",
-  show_x = TRUE
-)
-
-# -------------------------- arrange six panels --------------------------
+# -------------------------- arrange two panels --------------------------
 
 draw_figure <- function(
     file = NULL,
@@ -648,22 +544,20 @@ draw_figure <- function(
   if (!is.null(file)) {
     
     if (device == "png") {
-      
       png(
-        file,
+        filename = file,
         width = 2160,
-        height = 2040,
+        height = 1080,
         res = 300,
         bg = "white"
       )
     }
     
     if (device == "pdf") {
-      
       pdf(
-        file,
+        file = file,
         width = 7.2,
-        height = 6.8,
+        height = 3.6,
         useDingbats = FALSE,
         paper = "special"
       )
@@ -680,101 +574,45 @@ draw_figure <- function(
   pushViewport(
     viewport(
       layout = grid.layout(
-        nrow = 5,
+        nrow = 2,
         ncol = 2,
         heights = unit(
-          c(
-            1,
-            1,
-            1,
-            0.12,
-            0.16
-          ),
-          c(
-            "null",
-            "null",
-            "null",
-            "null",
-            "null"
-          )
+          c(1, 0.13),
+          c("null", "null")
         )
       )
     )
   )
   
-  panel_list <- list(
-    p11,
-    p12,
-    p21,
-    p22,
-    p31,
-    p32
-  )
-  
-  positions <- list(
-    c(1, 1),
-    c(1, 2),
-    c(2, 1),
-    c(2, 2),
-    c(3, 1),
-    c(3, 2)
-  )
-  
-  for (i in seq_along(panel_list)) {
-    
-    print(
-      panel_list[[i]],
-      vp = viewport(
-        layout.pos.row = positions[[i]][1],
-        layout.pos.col = positions[[i]][2]
-      )
-    )
-  }
-  
-  # t below the left and right bottom panels
-  pushViewport(
-    viewport(
-      layout.pos.row = 4,
-      layout.pos.col = 1:2
+  # Left panel: infected population I(t).
+  print(
+    p_I,
+    vp = viewport(
+      layout.pos.row = 1,
+      layout.pos.col = 1
     )
   )
   
-  grid.text(
-    expression(t),
-    x = unit(0.25, "npc"),
-    y = unit(0.55, "npc"),
-    gp = gpar(fontsize = 11)
+  # Right panel: recovered population R(t).
+  print(
+    p_R,
+    vp = viewport(
+      layout.pos.row = 1,
+      layout.pos.col = 2
+    )
   )
   
-  grid.text(
-    expression(t),
-    x = unit(0.75, "npc"),
-    y = unit(0.55, "npc"),
-    gp = gpar(fontsize = 11)
-  )
-  
-  popViewport()
-  
-  # Legend
+  # Shared legend centered below the two panels.
   pushViewport(
     viewport(
-      layout.pos.row = 5,
+      layout.pos.row = 2,
       layout.pos.col = 1:2
     )
   )
   
   grid.lines(
-    x = unit(
-      c(
-        0.34,
-        0.38
-      ),
-      "npc"
-    ),
-    y = unit(
-      0.25,
-      "npc"
-    ),
+    x = unit(c(0.30, 0.34), "npc"),
+    y = unit(0.50, "npc"),
     gp = gpar(
       col = cols["Brownian"],
       lwd = 2.2
@@ -783,32 +621,15 @@ draw_figure <- function(
   
   grid.text(
     "Brownian",
-    x = unit(
-      0.39,
-      "npc"
-    ),
-    y = unit(
-      0.25,
-      "npc"
-    ),
+    x = unit(0.35, "npc"),
+    y = unit(0.50, "npc"),
     just = "left",
-    gp = gpar(
-      fontsize = 10.5
-    )
+    gp = gpar(fontsize = 10)
   )
   
   grid.lines(
-    x = unit(
-      c(
-        0.58,
-        0.62
-      ),
-      "npc"
-    ),
-    y = unit(
-      0.25,
-      "npc"
-    ),
+    x = unit(c(0.53, 0.57), "npc"),
+    y = unit(0.50, "npc"),
     gp = gpar(
       col = cols["Brownian+TS"],
       lwd = 2.2
@@ -816,31 +637,28 @@ draw_figure <- function(
   )
   
   grid.text(
-    "Brownian+Tempered stable",
-    x = unit(
-      0.63,
-      "npc"
-    ),
-    y = unit(
-      0.25,
-      "npc"
-    ),
+    "Brownian + tempered stable",
+    x = unit(0.58, "npc"),
+    y = unit(0.50, "npc"),
     just = "left",
-    gp = gpar(
-      fontsize = 10.5
-    )
+    gp = gpar(fontsize = 10)
   )
   
   popViewport()
   popViewport()
 }
 
+# Save both formats.
 draw_figure(
-  "brownian_vs_brownian_ts_SIR.png",
+  "brownian_vs_brownian_ts_IR_beta0232.png",
   "png"
 )
 
 draw_figure(
-  "brownian_vs_brownian_ts_SIR.pdf",
+  "brownian_vs_brownian_ts_IR_beta0232.pdf",
   "pdf"
 )
+
+cat("\nFigure generated for beta_bar =", beta0, "\n")
+cat("PNG: brownian_vs_brownian_ts_IR_beta0232.png\n")
+cat("PDF: brownian_vs_brownian_ts_IR_beta0232.pdf\n")
