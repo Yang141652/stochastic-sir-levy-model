@@ -489,8 +489,12 @@ make_panel <- function(
     ) +
     labs(
       x = NULL,
-      y = if (b0 == betas[1]) variable else NULL
-    ) +
+      y = if (b0 == betas[1]) {
+        paste0("The number of ", tolower(variable), "(t)")
+      } else {
+        NULL
+      }
+    )+
     theme_bw(
       base_size = 11
     ) +
@@ -583,7 +587,7 @@ make_panel <- function(
     p <- p +
       ggtitle(
         bquote(
-          beta == .(b0)
+          bar(beta) == .(b0)
         )
       )
   }
